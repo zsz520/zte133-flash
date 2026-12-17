@@ -165,8 +165,10 @@ class NativeServiceTests(unittest.TestCase):
         responses = transport.responses
         self.assertEqual(responses[0]["body"], (ROOT / "web/index.html").read_bytes())
         self.assertIn(b"frame-ancestors 'none'", responses[0]["headers"][b"Content-Security-Policy"])
-        self.assertEqual(responses[1]["status"], 200)
-        self.assertEqual(responses[2]["status"], 200)
+        # Host/Origin are enforced in the C service as documented: a DNS-rebinding
+        # host or foreign Origin must not read /api/state (and its token).
+        self.assertEqual(responses[1]["status"], 409)
+        self.assertEqual(responses[2]["status"], 409)
         self.assertEqual(responses[3]["status"], 409)
         self.assertEqual(responses[5]["body"]["state"], "failed")
         self.assertIn("truncated", responses[5]["body"]["error"])

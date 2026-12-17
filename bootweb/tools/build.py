@@ -53,6 +53,13 @@ def main():
                              "erase/write/verify/erase test inside the kernel window, choosing "
                              "only an already-erased block "
                              "(BW_F7005_WRITE_TEST=1; requires --vendor-ram)")
+    parser.add_argument("--skip-unmarked-bad", action="store_true",
+                        help="treat a block whose erase fails while the driver still reports it "
+                             "good as a bad block for this update and skip it during "
+                             "write/readback (for vendor U-Boots whose BBT misses bad blocks)")
+    parser.add_argument("--build-date", default="",
+                        help="build date string embedded in /api/state and the recovery page "
+                             "(e.g. 2026-12-18); empty keeps builds byte-reproducible")
     args = parser.parse_args()
     if args.vendor_write:
         args.vendor_ram = True
@@ -71,16 +78,19 @@ def main():
     fake_f7005 = hashlib.sha256(b"B" * 0x20000).hexdigest()
     fake_sg350h = hashlib.sha256(b"S" * 0x20000).hexdigest()
     host_flags = [*flags, *(["-fsanitize=undefined", "-fsanitize-trap=undefined"] if args.ubsan else [])]
+    skip_flags = ["-DBW_SKIP_UNMARKED_BAD=1"] if args.skip_unmarked_bad else []
+    date_flags = ['-DBW_BUILD_DATE="' + args.build_date + '"']
     command = [str(zig), "cc", *host_flags, *map(str, SOURCES), "-shared"]
     if sys.platform != "win32":
         command += ["-fPIC"]
     subprocess.run([*command, '-DBW_BASE_F7005="' + args.f7005_base + '"',
                     '-DBW_BASE_SG350H="' + args.sg350h_base + '"',
+                    *skip_flags, *date_flags,
                     "-o", str(build / ("bootweb" + suffix))], check=True)
     if args.test_core:
         subprocess.run([*command, '-DBW_TEST_BASE="' + fake_f7005 + '"',
                         '-DBW_TEST_BASE_F7005="' + fake_f7005 + '"',
-                        '-DBW_TEST_BASE_SG350H="' + fake_sg350h + '"', "-o",
+                        '-DBW_TEST_BASE_SG350H="' + fake_sg350h + '"', *skip_flags, *date_flags, "-o",
                         str(build / ("bootweb-test" + suffix))], check=True)
     if not args.host_only or args.test_service:
         html = (ROOT / "web/index.html").read_bytes()
@@ -93,8 +103,8 @@ def main():
         subprocess.run([*command, str(ROOT / "src/service.c"),
                         '-DBW_TEST_BASE="' + fake_f7005 + '"',
                         '-DBW_TEST_BASE_F7005="' + fake_f7005 + '"',
-                        '-DBW_TEST_BASE_SG350H="' + fake_sg350h + '"',
-                        "-o", str(build / ("bootweb-service-test" + suffix))], check=True)
+                        '-DBW_TEST_BASE_SG350H="' + fake_sg350h + '"', *skip_flags, *date_flags, "-o",
+                        str(build / ("bootweb-service-test" + suffix))], check=True)
     if not args.host_only or args.test_net:
         lwip = args.lwip_dir.resolve()
         net_sources = lwip_sources(lwip)
@@ -110,7 +120,8 @@ def main():
         if args.vendor_ram:
             define = ["-DBW_VENDOR_RAM_ENABLE=1",
                       '-DBW_BASE_F7005="' + args.f7005_base + '"',
-                      '-DBW_BASE_SG350H="' + args.sg350h_base + '"']
+                      '-DBW_BASE_SG350H="' + args.sg350h_base + '"',
+                      '-DBW_BUILD_DATE="' + args.build_date + '"']
             if args.board == "sg350h":
                 define.append("-DBW_SG350H=1")
             if args.vendor_write:
@@ -118,6 +129,8 @@ def main():
                 name = prefix + "-write"
             else:
                 name = prefix + "-ram"
+            if args.skip_unmarked_bad:
+                define.append("-DBW_SKIP_UNMARKED_BAD=1")
             if args.f7005_write_test:
                 define.append("-DBW_F7005_WRITE_TEST=1")
                 name += "-wtest"

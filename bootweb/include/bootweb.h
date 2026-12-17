@@ -17,6 +17,11 @@
 #define BW_BOARD_SG350H "star_sg350h"
 /* Displayed on the recovery page and /api/state; bump for every test build. */
 #define BW_VERSION "2026.12.04"
+/* Optional build date embedded by tools/build.py --build-date; empty when the
+ * build did not specify one (keeps byte-reproducible builds possible). */
+#ifndef BW_BUILD_DATE
+#define BW_BUILD_DATE ""
+#endif
 #define BW_FDT_F7005 "zte,f7005mv3"
 #define BW_FDT_SG350H "star,sg350h"
 /* Test builds define BW_TEST_BASE so bw_test_build() refuses to load them as
@@ -137,6 +142,11 @@ struct bw_port {
 BW_API void bw_sha256(const void *, size_t, char out[65]);
 BW_API const char *bw_base_hash(void);
 BW_API int bw_test_build(void);
+#ifdef BW_TEST_BASE
+/* Host-test builds only: non-zero when the C core was built with
+ * --skip-unmarked-bad, so the suite can cover both builds. */
+BW_API int bw_skip_unmarked_bad(void);
+#endif
 BW_API uint32_t bw_crc32(const void *, size_t);
 BW_API int bw_validate(const void *package, size_t length, const char *base_hash,
                        uint32_t layout, struct bw_result *, char error[BW_ERROR_SIZE]);

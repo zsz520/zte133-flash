@@ -65,6 +65,7 @@ static void state(struct server *s,int fd,int code) {
     /* Report the board selected at runtime from the layout table. */
     li=bw_layout_info(s->task.layout);
     append(&o,"{\"version\":\"");append(&o,BW_VERSION);
+    append(&o,"\",\"build_date\":\"");append(&o,BW_BUILD_DATE);
     append(&o,"\",\"board\":\"");append(&o,li?li->board:BW_BOARD_F7005);
     append(&o,"\",\"model\":\"");append(&o,li?li->model:BW_BOARD_F7005);
     append(&o,"\",\"mode\":\"native\",\"notice\":\"");
@@ -111,6 +112,12 @@ static void serve_one(struct server *s,int fast) {
         n++;s->p->poll(s->p->context);if(n>=4&&bw_equal(header+n-4,"\r\n\r\n",4))break;
     }
     if(bw_http_parse(header,n,&r,error)) {reject(s,fd,error);goto close;}
+    /* DNS-rebinding / cross-origin gate: the token in /api/state is only safe
+     * while the browser is same-origin with the fixed recovery address. */
+    if(!(bw_string(r.host,"192.168.9.1")||bw_string(r.host,"192.168.9.1:80"))||
+       (r.origin[0]&&!(bw_string(r.origin,"http://192.168.9.1")||bw_string(r.origin,"http://192.168.9.1:80")))) {
+        reject(s,fd,"invalid Host/Origin");goto close;
+    }
     if(bw_string(r.method,"GET")) {
         if(bw_string(r.path,"/"))reply(s,fd,200,"text/html; charset=utf-8",bw_page,sizeof(bw_page));
         else if(bw_string(r.path,"/api/state")||bw_string(r.path,"/api/env"))state(s,fd,200);
