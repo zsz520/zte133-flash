@@ -1,0 +1,97 @@
+name: build-bootweb
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      ZIG: ${{ github.workspace }}/bootweb/.build/toolchain/zig-x86_64-linux-0.14.1/zig
+      LWIP: ${{ github.workspace }}/bootweb/.build/deps/lwip-2.2.0/src
+      F7005_BASE: a4dc53d59956a3884ab7c793576155ad6d6e5d9ed9120efd8ad2a94d67096635
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download Zig 0.14.1 and lwIP 2.2.0
+        run: |
+          set -euo pipefail
+          mkdir -p bootweb/.build/toolchain bootweb/.build/deps
+          curl -fsSL -o /tmp/zig.tar.xz https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz
+          tar -xJf /tmp/zig.tar.xz -C bootweb/.build/toolchain
+          curl -fsSL -o /tmp/lwip.zip https://github.com/lwip-tcpip/lwip/archive/refs/tags/STABLE-2_2_0_RELEASE.zip
+          python3 -c "import zipfile; zipfile.ZipFile('/tmp/lwip.zip').extractall('bootweb/.build/deps')"
+          mkdir -p bootweb/.build/deps/lwip-2.2.0
+          mv bootweb/.build/deps/lwip-STABLE-2_2_0_RELEASE/src bootweb/.build/deps/lwip-2.2.0/src
+
+      - name: Test default build
+        working-directory: bootweb
+        run: |
+          set -euo pipefail
+          python3 tools/build.py --zig "$ZIG" --lwip-dir "$LWIP" --host-only --test-core
+          python3 -m unittest discover -s tests -q
+
+      - name: Test --skip-unmarked-bad build
+        working-directory: bootweb
+        run: |
+          set -euo pipefail
+          python3 tools/build.py --zig "$ZIG" --lwip-dir "$LWIP" --host-only --test-core --skip-unmarked-bad
+          python3 -m unittest discover -s tests -q
+
+      - name: Build bootweb image
+        working-directory: bootweb
+        run: |
+          set -euo pipefail
+          python3 tools/build.py --zig "$ZIG" --lwip-dir "$LWIP" \
+            --vendor-ram --vendor-write --skip-unmarked-bad --f7005-base "$F7005_BASE"
+          python3 tools/mk_f7005_img.py --out out/bootweb-f7005-badskip.img
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          img = Path("out/bootweb-f7005-badskip.img").read_bytes()
+          assert len(img) <= 0x40000, len(img)
+          pad = img + b"\xff" * (0x40000 - len(img))
+          Path("out/bootweb-f7005-badskip.pad.img").write_bytes(pad)
+          lines = []
+          for name in ("bootweb-f7005-badskip.img", "bootweb-f7005-badskip.pad.img"):
+              data = Path("out", name).read_bytes()
+              lines.append(f"{hashlib.sha256(data).hexdigest()}  {name}")
+          Path("out/SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          print("\n".join(lines))
+          PY
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bootweb-f7005-badskip
+          path: |
+            bootweb/out/bootweb-f7005-badskip.img
+            bootweb/out/bootweb-f7005-badskip.pad.img
+            bootweb/out/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Publish bootweb-latest prerelease
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG=bootweb-latest
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" bootweb/out/bootweb-f7005-badskip.img bootweb/out/bootweb-f7005-badskip.pad.img bootweb/out/SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" bootweb/out/bootweb-f7005-badskip.img bootweb/out/bootweb-f7005-badskip.pad.img bootweb/out/SHA256SUMS.txt \
+              --prerelease --title "bootweb latest (auto build)" \
+              --notes "Auto-built from ${{ github.sha }} with --skip-unmarked-bad; F7005 base ${{ env.F7005_BASE }}"
+          fi
