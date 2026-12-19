@@ -39,14 +39,14 @@ jobs:
         working-directory: bootweb
         run: |
           set -euo pipefail
-          python3 tools/build.py --zig "$ZIG" --lwip-dir "$LWIP" --host-only --test-core
+          python3 tools/build.py --zig "$ZIG" --lwip-dir "$LWIP" --host-only --test-core --test-service --test-net
           python3 -m unittest discover -s tests -q
 
       - name: Test --skip-unmarked-bad build
         working-directory: bootweb
         run: |
           set -euo pipefail
-          python3 tools/build.py --zig "$ZIG" --lwip-dir "$LWIP" --host-only --test-core --skip-unmarked-bad
+          python3 tools/build.py --zig "$ZIG" --lwip-dir "$LWIP" --host-only --test-core --test-service --test-net --skip-unmarked-bad
           python3 -m unittest discover -s tests -q
 
       - name: Build bootweb image
