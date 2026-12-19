@@ -783,6 +783,8 @@ class HttpTests(unittest.TestCase):
 
     def test_bounded_http_contract(self):
         self.assertEqual(self.core.parse_http(self.header()).path, b"/api/state")
+        self.assertEqual(self.core.parse_http(self.header(path="/api/env")).path, b"/api/env")
+        self.assertEqual(self.core.parse_http(self.header(path="/api/bootweb")).path, b"/api/bootweb")
         good = "Content-Length: 1536\r\nX-Bootweb-Token: " + "a" * 64 + "\r\n"
         self.assertEqual(self.core.parse_http(self.header("POST", "/api/upload", good)).length, 1536)
         cases = [self.header("DELETE"), self.header(path="/api/cmd"), self.header(path="/api/state?x=1"),
