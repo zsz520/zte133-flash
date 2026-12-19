@@ -1,30 +1,152 @@
 <!doctype html>
 <html lang="zh-CN">
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light">
 <title>设备恢复</title>
 <style>
-:root{--bg:#0b0d11;--glow:#17202e;--panel:#14181f;--panel-2:#0f1319;--border:#232a35;--fg:#e8edf4;--muted:#8f9aab;--accent:#7aa2ff;--accent-fg:#0a0e14;--danger:#f0715c;--warn-border:#7d5f2a;--warn-fg:#e8c877;--good:#4fd1a1;--bad:#ff8a80;--shadow:0 8px 24px rgba(0,0,0,.28);font:16px/1.65 system-ui,sans-serif;color:var(--fg);background:var(--bg);color-scheme:dark}
-:root[data-theme=light]{--bg:#f5f6f8;--glow:#e9effb;--panel:#fff;--panel-2:#f1f3f6;--border:#e3e7ed;--fg:#12181f;--muted:#5e6a79;--accent:#2563eb;--accent-fg:#fff;--danger:#c2543c;--warn-border:#c79a44;--warn-fg:#7a5312;--good:#137a4b;--bad:#b3261e;--shadow:0 8px 24px rgba(18,35,60,.06);color-scheme:light}
-body{max-width:860px;margin:40px auto;padding:0 22px;background:radial-gradient(1000px 520px at 15% -10%,var(--glow),transparent 70%) no-repeat fixed,var(--bg)}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}h1{font-size:1.45rem;margin:0;font-weight:650;letter-spacing:.01em}section{background:var(--panel);padding:22px;margin:18px 0;border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow)}section[hidden]{display:none}h2{font-size:1rem;margin:0 0 16px;display:flex;align-items:center;gap:10px}h2::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px rgba(122,162,255,.16)}button,input,select{font:inherit;max-width:100%;box-sizing:border-box}button{background:var(--accent);color:var(--accent-fg);border:0;border-radius:999px;padding:10px 20px;margin:10px 10px 0 0;font-weight:500;cursor:pointer;transition:transform .12s,filter .12s}button:hover:not(:disabled){filter:brightness(1.1);transform:translateY(-1px)}button:disabled{opacity:.4;cursor:default}#theme,#cancel,#reboot{background:transparent;color:var(--fg);border:1px solid var(--border)}#theme{padding:6px 14px;margin:0}.danger{background:var(--danger);color:var(--accent-fg)}.warning{border-color:var(--warn-border);color:var(--warn-fg)}label{display:block;margin-top:16px}input[type=text]{width:100%;padding:10px 12px;background:var(--panel-2);color:inherit;border:1px solid var(--border);border-radius:10px}input[type=text]:focus{outline:2px solid var(--accent);outline-offset:1px}#status{display:inline-block;margin:0 0 12px;padding:4px 13px;border-radius:999px;background:var(--panel-2);border:1px solid var(--border)}progress{width:100%;height:10px;border:0;border-radius:999px;overflow:hidden;background:var(--panel-2);appearance:none;-webkit-appearance:none}progress::-webkit-progress-bar{background:var(--panel-2)}progress::-webkit-progress-value{background:var(--accent);border-radius:999px}progress::-moz-progress-bar{background:var(--accent);border-radius:999px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.65 ui-monospace,monospace;max-height:260px;overflow:auto;background:var(--panel-2);border:1px solid var(--border);border-radius:12px;padding:14px;color:var(--fg)}small{color:var(--muted)}.hidden{display:none}.good{color:var(--good)}.bad{color:var(--bad)}#summary{overflow-wrap:anywhere}
+:root{
+  --bg:#0a0e16;--panel:#111824;--panel-2:#0c121c;--panel-3:#161f2e;
+  --border:#1f2b3d;--border-strong:#30415a;
+  --fg:#e9f0fa;--muted:#8fa2bc;
+  --accent:#5b9dff;--accent-2:#7c5cff;--accent-soft:rgba(91,157,255,.12);
+  --danger:#f26d5b;--danger-2:#e5484d;
+  --good:#3ddc97;--bad:#ff8b80;
+  --warn-bg:rgba(240,198,116,.08);--warn-border:rgba(240,198,116,.34);--warn-fg:#f1cb7d;
+  --shadow:0 18px 46px rgba(0,0,0,.38);--radius:18px;
+  font:15.5px/1.65 "Segoe UI",system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  color:var(--fg);background:var(--bg);color-scheme:dark
+}
+:root[data-theme=light]{
+  --bg:#f3f6fb;--panel:#fff;--panel-2:#f5f8fc;--panel-3:#eef3fa;
+  --border:#e0e8f2;--border-strong:#c9d6e9;
+  --fg:#0f1a2a;--muted:#5b6c84;
+  --accent:#2563eb;--accent-2:#7c3aed;--accent-soft:rgba(37,99,235,.08);
+  --danger:#d0452f;--danger-2:#b91c1c;
+  --good:#0f7a4d;--bad:#b91c1c;
+  --warn-bg:#fff8e8;--warn-border:#ecd6a4;--warn-fg:#8a5a0b;
+  --shadow:0 12px 34px rgba(23,42,74,.08);
+  color-scheme:light
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{max-width:920px;min-height:100vh;margin:0 auto;padding:34px 20px 56px;color:var(--fg);background:var(--bg);position:relative;overflow-x:hidden}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:
+  radial-gradient(820px 460px at 8% -12%,var(--accent-soft),transparent 65%),
+  radial-gradient(720px 420px at 100% 0%,rgba(124,92,255,.10),transparent 62%),
+  radial-gradient(600px 500px at 50% 110%,rgba(61,220,151,.05),transparent 70%)}
+::selection{background:var(--accent);color:#fff}
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 20px}
+.brand{display:flex;align-items:center;gap:14px;min-width:0}
+.mark{flex:none;width:46px;height:46px;display:grid;place-items:center;border-radius:14px;color:#fff;background:linear-gradient(135deg,var(--accent),var(--accent-2));box-shadow:0 10px 24px var(--accent-soft)}
+.mark svg{width:24px;height:24px;display:block}
+h1{font-size:1.45rem;line-height:1.25;margin:0;font-weight:700;letter-spacing:.01em}
+.sub{margin:3px 0 0;font-size:.82rem;color:var(--muted)}
+section{position:relative;margin:16px 0;padding:24px;background:linear-gradient(180deg,rgba(255,255,255,.035),rgba(255,255,255,0) 150px),var(--panel);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow)}
+h2{display:flex;align-items:center;gap:10px;margin:0 0 14px;font-size:1.02rem;font-weight:650;letter-spacing:.01em}
+.num{flex:none;width:26px;height:26px;display:grid;place-items:center;border-radius:9px;font:700 .78rem/1 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--accent);background:var(--accent-soft);border:1px solid rgba(91,157,255,.25)}
+p{margin:8px 0;font-size:.94rem}
+pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12.8px/1.75 ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--panel-2);border:1px solid var(--border);border-radius:13px;padding:14px 16px;color:var(--fg)}
+#device{border-left:3px solid var(--accent)}
+#summary{min-height:44px}
+small{display:block;margin-top:12px;color:var(--muted);font-size:.82rem;line-height:1.65}
+label{display:block;margin:16px 0 7px;font-size:.82rem;font-weight:600;letter-spacing:.02em;color:var(--muted)}
+input[type=file]{display:block;width:100%;max-width:100%;margin:14px 0 2px;padding:14px 16px;background:var(--panel-2);border:1.5px dashed var(--border-strong);border-radius:13px;color:var(--muted);font:inherit;font-size:.9rem;cursor:pointer;transition:border-color .15s,background .15s}
+input[type=file]:hover{border-color:var(--accent);background:var(--accent-soft)}
+input[type=file]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input[type=file]::file-selector-button{margin-right:14px;padding:8px 14px;border:0;border-radius:9px;background:var(--accent);color:#fff;font:inherit;font-size:.86rem;font-weight:600;cursor:pointer;transition:filter .15s}
+input[type=file]::file-selector-button:hover{filter:brightness(1.08)}
+button{display:inline-flex;align-items:center;justify-content:center;gap:6px;margin:12px 10px 0 0;padding:10px 18px;border:1px solid transparent;border-radius:11px;background:linear-gradient(135deg,var(--accent),var(--accent-2));color:#fff;font:inherit;font-size:.9rem;font-weight:600;line-height:1.2;cursor:pointer;box-shadow:0 8px 20px var(--accent-soft);transition:transform .12s,filter .12s,box-shadow .12s}
+button:hover:not(:disabled){filter:brightness(1.07);transform:translateY(-1px)}
+button:active:not(:disabled){transform:translateY(0)}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.42;cursor:not-allowed;box-shadow:none}
+#theme,#cancel,#reboot{background:var(--panel-2);color:var(--fg);border-color:var(--border);box-shadow:none}
+#theme{margin:0;padding:8px 16px;border-radius:999px;font-size:.84rem}
+#theme:hover:not(:disabled),#cancel:hover:not(:disabled),#reboot:hover:not(:disabled){background:var(--panel-3);border-color:var(--border-strong)}
+.danger{background:linear-gradient(135deg,var(--danger),var(--danger-2));box-shadow:0 8px 20px rgba(242,109,91,.22)}
+.warning{position:relative;margin:12px 0;padding:12px 16px 12px 44px;border:1px solid var(--warn-border);border-left-width:4px;border-radius:12px;background:var(--warn-bg);color:var(--warn-fg);font-size:.88rem;line-height:1.6}
+.warning::before{content:"!";position:absolute;left:14px;top:50%;transform:translateY(-50%);width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:var(--warn-fg);color:var(--panel);font:800 13px/1 ui-monospace,SFMono-Regular,Consolas,monospace}
+#notice{margin:0 0 16px}
+progress{display:block;width:100%;height:10px;border:0;border-radius:999px;overflow:hidden;background:var(--panel-2);appearance:none;-webkit-appearance:none}
+progress::-webkit-progress-bar{background:var(--panel-2);border-radius:999px}
+progress::-webkit-progress-value{background:linear-gradient(90deg,var(--accent),var(--accent-2));border-radius:999px}
+progress::-moz-progress-bar{background:var(--accent);border-radius:999px}
+#status{display:inline-flex;align-items:center;gap:8px;margin:0 0 12px;padding:5px 14px;border-radius:999px;background:var(--panel-2);border:1px solid var(--border);font-size:.88rem;line-height:1.5}
+#status::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:currentColor;opacity:.85;box-shadow:0 0 0 3px rgba(91,157,255,.14)}
+#logs{margin-top:12px;max-height:240px;min-height:56px;overflow:auto;font-size:12.5px;line-height:1.7}
+#confirmation{margin-top:14px;padding-top:14px;border-top:1px dashed var(--border)}
+#boardName{font-weight:600;color:var(--fg)}
+#uploadText,#bwtext{margin-top:8px;font-size:.85rem;overflow-wrap:anywhere}
+.hidden{display:none!important}
+[hidden]{display:none!important}
+.good{color:var(--good)}
+.bad{color:var(--bad)}
+@media (max-width:600px){
+  body{padding:22px 14px 40px}
+  .top{gap:10px;margin-bottom:14px}
+  .mark{width:40px;height:40px;border-radius:12px}
+  h1{font-size:1.2rem}
+  section{padding:18px 16px;border-radius:16px;margin:12px 0}
+  button{padding:10px 15px;margin-right:8px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
-<div class="top"><h1 id="title">设备轻量恢复</h1><button id="theme" type="button" title="切换亮色/暗色">亮色</button></div>
-<section id="notice" class="warning" role="alert" hidden></section>
-<section><h2>设备信息</h2><pre id="device">正在连接…</pre><small>恢复地址 192.168.9.1 · 支持 DHCP 自动获取或静态地址 192.168.9.2 · 链路速率自动协商（100M/1G/2.5G）</small></section>
-<section><h2>1. 上传并校验</h2><p id="uploadHint">选择系统 sysupgrade.bin 或 uboot-update.tar。完整上传并通过全部检查之前，不擦除 Flash。</p><p>单包上限：<span id="limit">120 MiB</span><span id="limitNote">（squashfs 根逐 PEB 流式生成 UBI，不再额外占用缓冲）</span>。</p>
-<input id="file" type="file" accept=".bin,.tar,.img,.ubi,.itb" aria-label="更新包"><br>
-<button id="upload" disabled>上传并校验</button><button id="cancel" disabled>清除未执行任务</button>
-<label for="up">上传进度</label><progress id="up" max="100" value="0"></progress><div id="uploadText"></div></section>
-<section><h2>2. 校验结果与确认</h2><pre id="summary">尚未上传</pre>
-<div id="confirmation" class="hidden"><p class="warning" id="warn">U-Boot 更新中断电可能无法开机，需要前级串口救援。本工具不承诺自动回滚。请保持供电和网线连接。</p>
-<p>目标型号：<span id="boardName">设备型号</span></p>
-<button id="confirm" class="danger" disabled>确认写入</button></div></section>
-<section><h2>3. 进度与日志</h2><p id="status">等待设备</p><progress id="progress" max="100" value="0"></progress><pre id="logs" aria-live="polite"></pre>
-<small>浏览器断连不会自动重试刷写。重新打开本页只查询现有任务；写入后仍需重启验证。</small><br>
-<button id="reboot" disabled>重启</button></section>
-<section id="bootwebsection" hidden><h2>4. 更新 bootweb（可选）</h2>
-<p class="warning">只写 others 尾部的 256 KiB，不碰 kernel/ubi。写入中断电会失去恢复页，需要 TTL 救砖，升级前请先下载备份。</p>
-<input id="bwfile" type="file" accept=".img,.bin" aria-label="bootweb 镜像"><br>
-<button id="bwupload" disabled>上传 bootweb 镜像</button><button id="bwbackup" type="button">下载当前 bootweb</button><div id="bwtext"></div></section>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/><path d="M9.5 12h5M12 9.5v5"/></svg></span>
+    <div>
+      <h1 id="title">设备轻量恢复</h1>
+      <p class="sub">离线恢复控制台 · 192.168.9.1</p>
+    </div>
+  </div>
+  <button id="theme" type="button" title="切换亮色/暗色">亮色</button>
+</header>
+<div id="notice" class="warning" role="alert" hidden></div>
+<main>
+<section>
+  <h2><span class="num">i</span>设备信息</h2>
+  <pre id="device">正在连接…</pre>
+  <small>恢复地址 192.168.9.1 · 支持 DHCP 自动获取或静态地址 192.168.9.2 · 链路速率自动协商（100M/1G/2.5G）</small>
+</section>
+<section>
+  <h2><span class="num">1</span>上传并校验</h2>
+  <p id="uploadHint">选择系统 sysupgrade.bin 或 uboot-update.tar。完整上传并通过全部检查之前，不擦除 Flash。</p>
+  <p>单包上限：<span id="limit">120 MiB</span><span id="limitNote">（squashfs 根逐 PEB 流式生成 UBI，不再额外占用缓冲）</span>。</p>
+  <input id="file" type="file" accept=".bin,.tar,.img,.ubi,.itb" aria-label="更新包">
+  <div><button id="upload" disabled>上传并校验</button><button id="cancel" disabled>清除未执行任务</button></div>
+  <label for="up">上传进度</label>
+  <progress id="up" max="100" value="0"></progress>
+  <div id="uploadText"></div>
+</section>
+<section>
+  <h2><span class="num">2</span>校验结果与确认</h2>
+  <pre id="summary">尚未上传</pre>
+  <div id="confirmation" class="hidden">
+    <p class="warning" id="warn">U-Boot 更新中断电可能无法开机，需要前级串口救援。本工具不承诺自动回滚。请保持供电和网线连接。</p>
+    <p>目标型号：<span id="boardName">设备型号</span></p>
+    <button id="confirm" class="danger" disabled>确认写入</button>
+  </div>
+</section>
+<section>
+  <h2><span class="num">3</span>进度与日志</h2>
+  <p id="status">等待设备</p>
+  <progress id="progress" max="100" value="0"></progress>
+  <pre id="logs" aria-live="polite"></pre>
+  <small>浏览器断连不会自动重试刷写。重新打开本页只查询现有任务；写入后仍需重启验证。</small>
+  <div><button id="reboot" disabled>重启</button></div>
+</section>
+<section id="bootwebsection" hidden>
+  <h2><span class="num">4</span>更新 bootweb（可选）</h2>
+  <p class="warning">只写 others 尾部的 256 KiB，不碰 kernel/ubi。写入中断电会失去恢复页，需要 TTL 救砖，升级前请先下载备份。</p>
+  <input id="bwfile" type="file" accept=".img,.bin" aria-label="bootweb 镜像">
+  <div><button id="bwupload" disabled>上传 bootweb 镜像</button><button id="bwbackup" type="button">下载当前 bootweb</button></div>
+  <div id="bwtext"></div>
+</section>
+</main>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);let state=null,token='',sending=false,polling=false,maxUpload=120*1024*1024;
@@ -61,4 +183,5 @@ $('reboot').onclick=async()=>{if(!confirm('确认重启？重启后须检查系�
 let timer=null;function schedule(){clearTimeout(timer);const busy=sending||(state&&state.state==='writing');timer=setTimeout(()=>{if(!document.hidden)refresh();schedule();},busy?4000:1500);}
 refresh();schedule();document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
 </script>
+</body>
 </html>
