@@ -67,14 +67,14 @@ void bw_led_restore(void);
 #define BW_LAYOUT_ID      BW_LAYOUT_SG350H
 #define BW_UB_LINK_BASE   0x88000000ull
 #define BW_UPLOAD_BYTES   (32u * 1024u * 1024u)
-#define BW_WRITE_CAPS     (BW_REQUIRED | BW_CAP_KERNEL_WRITE | BW_CAP_NATIVE_LAYOUT)
+#define BW_WRITE_CAPS     (BW_REQUIRED | BW_CAP_KERNEL_WRITE | BW_CAP_SELF_UPDATE | BW_CAP_NATIVE_LAYOUT)
 #else
 /* The F7005 vendor U-Boot 2021.01 (2024-05-16) reports relocaddr=0x9F6A7000
  * with reloc off=0x1D6A7000, i.e. link base 0x82000000. */
 #define BW_LAYOUT_ID      BW_LAYOUT_F7005
 #define BW_UB_LINK_BASE   0x82000000ull
 #define BW_UPLOAD_BYTES   (120u * 1024u * 1024u)
-#define BW_WRITE_CAPS     (BW_REQUIRED | BW_CAP_ROOT_WRITE | BW_CAP_KERNEL_WRITE | BW_CAP_NATIVE_LAYOUT)
+#define BW_WRITE_CAPS     (BW_REQUIRED | BW_CAP_ROOT_WRITE | BW_CAP_KERNEL_WRITE | BW_CAP_SELF_UPDATE | BW_CAP_NATIVE_LAYOUT)
 #endif
 /* recv() loads the vendor RX hook from a fixed image-relative slot. Measured
  * 2026-11-17 on 2021.01 (2024-05-16): two RX paths do
@@ -154,21 +154,25 @@ _Static_assert(__builtin_offsetof(struct bw_ub_erase_info, len) == 0x10, "erase_
 _Static_assert(__builtin_offsetof(struct bw_ub_erase_info, state) == 0x48, "erase_info state");
 _Static_assert(__builtin_offsetof(struct bw_ub_erase_info, next) == 0x50, "erase_info next");
 /* kernel (16 MiB @0x700000) and the whole 233 MiB ubi partition starting at
- * 0x1700000 (there is no factory partition). Everything below 0x700000 --
- * including the stock 2 MiB "others" window at 0x300000 (factory BootImageNum
- * in its first 4 KiB, bootweb in its last 256 KiB) and the stock "parameter
- * tags" window at 0x500000 -- is outside every write span. The F7005 env at
- * 0x280000 is never rewritten. */
+ * 0x1700000 (there is no factory partition). The stock 2 MiB "others" window at
+ * 0x300000 (factory BootImageNum in its first 4 KiB) and the stock "parameter
+ * tags" window at 0x500000 stay locked; only the last 256 KiB of others -- the
+ * bootweb slot the bootcmd loads -- is writable, and only for a BW_BOOTWEB
+ * task. The F7005 env at 0x280000 is never rewritten. */
 #ifdef BW_SG350H
-#define BW_WRITE_START 0x2200000u
-#define BW_WRITE_END   0x4200000u
-#define BW_ROOT_START  0u
-#define BW_ROOT_END    0u
+#define BW_WRITE_START   0x2200000u
+#define BW_WRITE_END     0x4200000u
+#define BW_ROOT_START    0u
+#define BW_ROOT_END      0u
+#define BW_BOOTWEB_START 0x47C0000u
+#define BW_BOOTWEB_END   0x4800000u
 #else
-#define BW_WRITE_START 0x700000u
-#define BW_WRITE_END   0x1700000u
-#define BW_ROOT_START  0x1700000u
-#define BW_ROOT_END    0x10000000u
+#define BW_WRITE_START   0x700000u
+#define BW_WRITE_END     0x1700000u
+#define BW_ROOT_START    0x1700000u
+#define BW_ROOT_END      0x10000000u
+#define BW_BOOTWEB_START 0x4C0000u
+#define BW_BOOTWEB_END   0x500000u
 #endif
 #endif
 
@@ -721,6 +725,9 @@ static int bw_write_in_window(uint32_t offset, uint32_t length) {
     uint64_t end = (uint64_t)offset + length;
     if (offset >= BW_WRITE_START && end <= BW_WRITE_END) return 1;
     if (offset >= BW_ROOT_START && end <= BW_ROOT_END) return 1;
+    /* Self-update slot. flash.c only accepts it for a BW_BOOTWEB task; this is
+     * the adapter-side half of the same window check. */
+    if (offset >= BW_BOOTWEB_START && end <= BW_BOOTWEB_END) return 1;
     return 0;
 }
 /* F7005 has no linked write symbols: these wrap the self-discovered erase and

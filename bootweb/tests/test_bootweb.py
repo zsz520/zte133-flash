@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 from host.core import Core, EnvStatus, LAYOUTS, Result, Task, ValidationError
 from host.simulator import SparseNand
 from fixtures import (BOARD, F7005_BOARD, F7005_PREFIX, PREFIX, SG350H_BOARD,
-                      SG350H_PREFIX, UBI_BOOTARGS, boot, fdt_f7005, fit, meta,
+                      SG350H_PREFIX, UBI_BOOTARGS, boot, bootweb, fdt_f7005, fit, meta,
                       nand_seed, nand_seed_f7005, nand_seed_sg350h, root,
                       sg350h_initramfs, sg350h_slot, squashfs, sys_parts_f7005, system, tar,
                       trailer, ubi, uimage)
@@ -659,6 +659,63 @@ class F7005Tests(EngineHarness, unittest.TestCase):
         self.assertEqual(nand.events, [])
 
 
+class BootwebUpdateTests(EngineHarness, unittest.TestCase):
+    """Self-update writes exactly the slot the bootcmd loads, nothing else."""
+
+    def test_bootweb_image_targets_only_its_slot(self):
+        data = bootweb()
+        result = self.core.validate(data, layout="f7005")
+        self.assertEqual(result.kind, 3)
+        self.assertEqual(result.count, 1)
+        self.assertEqual(result.writes[0].offset, 0x4C0000)
+        self.assertEqual(result.writes[0].capacity, 0x40000)
+        seed = nand_seed()
+        nand = SparseNand(seed, layout="f7005")
+        rc, error = self.execute(data, nand, "f7005")
+        self.assertEqual(rc, 0, error)
+        self.assertEqual(nand.read(0x4C0000, len(data)), data)
+        self.assertTrue(all(0x4C0000 <= off < 0x500000 for _, off in nand.events))
+        self.assertEqual(nand.read(0, len(seed)), seed)
+
+    def test_bootweb_image_rejects_wrong_shape(self):
+        broken = bytearray(bootweb())
+        broken[-1] ^= 1
+        cases = {
+            "kernel load address": bootweb(load=0x80200000, entry=0x80200000),
+            "wrong image type": bootweb(os=5, kind=2),
+            "not a bootweb name": bootweb(name=b"Linux-6.6"),
+            "other board": bootweb(name=b"bootweb-sg350h"),
+            "oversized": bootweb(bytes(0x40001)),
+            "bad data crc": bytes(broken),
+        }
+        for name, data in cases.items():
+            with self.subTest(case=name), self.assertRaisesRegex(ValidationError, "."):
+                self.core.validate(data, layout="f7005")
+
+    def test_bootweb_slot_with_a_bad_block_is_refused(self):
+        # bootm reads the slot linearly; skipping a block would shift the image.
+        nand = SparseNand(nand_seed(), layout="f7005")
+        nand.bad.add(0x4E0000)
+        rc, error = self.execute(bootweb(), nand, "f7005")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("bad block", error)
+        self.assertEqual(nand.events, [])
+
+    def test_bootweb_update_requires_the_self_update_capability(self):
+        nand = SparseNand(nand_seed(), capabilities=0xff & ~0x40, layout="f7005")
+        rc, error = self.execute(bootweb(), nand, "f7005")
+        self.assertNotEqual(rc, 0)
+        self.assertIn("self-update", error)
+        self.assertEqual(nand.events, [])
+
+    def test_sg350h_bootweb_slot_is_the_bootcmd_slot(self):
+        result = self.core.validate(bootweb(name=b"bootweb-sg350h"), layout="sg350h")
+        self.assertEqual(result.kind, 3)
+        self.assertEqual(result.writes[0].offset, 0x47C0000)
+        with self.assertRaisesRegex(ValidationError, "other board"):
+            self.core.validate(bootweb(name=b"bootweb-f7005"), layout="sg350h")
+
+
 class TaskTests(EngineHarness, unittest.TestCase):
     def prepare(self, data):
         self.task, self.buffer = Task(), C.create_string_buffer(len(data))
@@ -936,7 +993,7 @@ class SourceTests(unittest.TestCase):
         self.assertIn("p->nand.erase = bw_f7005_erase_checked;", source)
         self.assertIn("p->nand.write_page = bw_f7005_write_checked;", source)
         self.assertIn("p->nand.capabilities = BW_WRITE_CAPS;", source)
-        self.assertIn("BW_REQUIRED | BW_CAP_ROOT_WRITE | BW_CAP_KERNEL_WRITE | BW_CAP_NATIVE_LAYOUT", source)
+        self.assertIn("BW_REQUIRED | BW_CAP_ROOT_WRITE | BW_CAP_KERNEL_WRITE | BW_CAP_SELF_UPDATE | BW_CAP_NATIVE_LAYOUT", source)
         code = "\n".join(line for line in source.splitlines()
                          if not line.lstrip().startswith(("*", "/*", "//")))
         self.assertNotIn("run_command", code)  # the only mention is the warning comment

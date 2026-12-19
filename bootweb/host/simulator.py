@@ -21,6 +21,7 @@ class SparseNand:
         self.corrupt_readback = None
         self.mutate_protected = False
         self.events, self.errors = [], []
+        self.layout = layout
         self.lock = threading.RLock()
         self.progress = progress or (lambda phase, done, total: None)
         # Keep callback objects alive for the complete C call.
@@ -73,8 +74,14 @@ class SparseNand:
                 self.blocks[offset + at] = bytearray(chunk.ljust(ERASE_SIZE, b"\xff"))
 
     def writable(self, off, size):
-        return (0x700000 <= off and off + size <= 0x1700000 or
-                0x1700000 <= off and off + size <= FLASH_SIZE)
+        if 0x700000 <= off and off + size <= 0x1700000:
+            return True
+        if 0x1700000 <= off and off + size <= FLASH_SIZE:
+            return True
+        # Self-update slots; the engine still gates them by task kind.
+        if self.layout == "sg350h":
+            return 0x47C0000 <= off and off + size <= 0x4800000
+        return 0x4C0000 <= off and off + size <= 0x500000
 
     def _erase(self, ctx, off):
         try:

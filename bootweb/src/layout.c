@@ -26,7 +26,8 @@ static const struct bw_layout_info table[BW_LAYOUT_COUNT] = {
      0x700000u, 0x1000000u, 0x1000000u,
      BW_UPDATE_FULL, BW_PKG_SYSUPGRADE_UBI,
      0x280000u, 0x20000u, 0u,
-     0x93000000u, 0x93000000u, BW_MAX_UPLOAD},
+     0x93000000u, 0x93000000u, BW_MAX_UPLOAD,
+     0x4C0000u, 0x40000u},
     {BW_LAYOUT_SG350H, 0x0u, 0x20000u, BW_BASE_SG350H,
      0u, 0x2200000u, 0u, 0u, 0, 0,
      BW_BOARD_SG350H, "SG350H", BW_FDT_SG350H, "kernel1",
@@ -34,7 +35,8 @@ static const struct bw_layout_info table[BW_LAYOUT_COUNT] = {
      0x2200000u, 0x2000000u, 0x1F80000u,
      BW_UPDATE_INITRAMFS_STAGE, BW_PKG_INITRAMFS_SLOT,
      0x180000u, 0x80000u, 0u,
-     0x92FFFFC0u, 0x93000000u, 32u * 1024u * 1024u},
+     0x92FFFFC0u, 0x93000000u, 32u * 1024u * 1024u,
+     0x47C0000u, 0x40000u},
 };
 const struct bw_layout_info *bw_layout_info(uint32_t layout) {
     return layout < BW_LAYOUT_COUNT ? &table[layout] : 0;

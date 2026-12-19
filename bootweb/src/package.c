@@ -118,6 +118,47 @@ static void span(struct bw_span *s,const uint8_t *p,struct member m,const char *
     bw_zero(s,sizeof(*s));s->data_offset=m.off;s->length=m.len;s->offset=off;s->capacity=cap;
     bw_copy(s->name,name,length(name)+1);bw_sha256(p+m.off,m.len,s->sha256);
 }
+/* The uImage name field (offset 32, 32 bytes) is the only board hint the image
+ * carries; it is used to refuse a bootweb built for the other board, which
+ * would otherwise leave the recovery page unusable. */
+static int uimage_name_has(const uint8_t *p,const char *s) {
+    size_t n=length(s),i,j;
+    for(i=0;i+n<=32;i++) {
+        for(j=0;j<n&&p[32+i+j]==(uint8_t)s[j];j++){}
+        if(j==n)return 1;
+    }
+    return 0;
+}
+/* Bootweb self-update: one legacy uImage, exactly the shape U-Boot loads into
+ * the slot. ih_load and ih_ep must be the payload address (0x93000000 on both
+ * boards): the F7005 bootcmd reads the header there and U-Boot moves the data
+ * down; the SG350H bootcmd reads the header 64 bytes earlier so the payload
+ * already sits at the link address. A kernel uImage has a different load
+ * address, so it cannot be mistaken for this target. */
+static int bootweb_image(const uint8_t *p,size_t n,const struct bw_layout_info *li,
+                         struct bw_result *out,char error[BW_ERROR_SIZE]) {
+    struct member m;struct bw_result r;uint8_t head[64];
+    if(!li->bootweb_capacity)return bw_fail(error,"this layout has no bootweb self-update slot");
+    if(n<4096||n>li->bootweb_capacity)return bw_fail(error,"bootweb image length outside the fixed slot");
+    if(bw_be32(p)!=0x27051956u||bw_be32(p+12)!=n-64)return bw_fail(error,"invalid/truncated bootweb uImage");
+    if(bw_be32(p+16)!=li->payload_addr||bw_be32(p+20)!=li->payload_addr)
+        return bw_fail(error,"bootweb uImage load/entry address mismatch");
+    if(p[28]!=0x11u||p[29]!=0x16u||p[30]!=0x01u||p[31]!=0x00u)
+        return bw_fail(error,"bootweb uImage is not a standalone ARM64 U-Boot image");
+    if(!uimage_name_has(p,"bootweb"))return bw_fail(error,"uImage name is not a bootweb image");
+    if((li->layout==BW_LAYOUT_F7005&&uimage_name_has(p,"sg350h"))||
+       (li->layout==BW_LAYOUT_SG350H&&uimage_name_has(p,"f7005")))
+        return bw_fail(error,"bootweb image was built for the other board");
+    bw_copy(head,p,64);bw_zero(head+4,4);
+    if(bw_crc32(head,64)!=bw_be32(p+4))return bw_fail(error,"bootweb uImage header CRC mismatch");
+    if(bw_crc32(p+64,n-64)!=bw_be32(p+24))return bw_fail(error,"bootweb uImage data CRC mismatch");
+    bw_zero(&r,sizeof(r));r.kind=BW_BOOTWEB;r.layout=li->layout;r.package_bytes=n;
+    m.off=0;m.len=n;
+    span(&r.writes[0],p,m,"bootweb",li->bootweb_offset,li->bootweb_capacity);
+    r.count=1;
+    bw_sha256(p,n,r.package_sha256);
+    bw_copy(out,&r,sizeof(r));return 0;
+}
 /* SG350H raw initramfs FIT: written directly at kernel1 offset 0. The bootcmd
  * uses `bootm 0x90000000` for this shape; no vendor slot header is added. */
 static int fit_initramfs_validate(const uint8_t *p,size_t n,const struct bw_layout_info *li,
@@ -178,6 +219,8 @@ static int validate(const void *v,size_t n,const char *base,uint32_t layout,stru
     if(!li)return bw_fail(error,"unsupported partition layout id");
     if(check_base&&(!base||!bw_hex64(base)||!li->base_sha256[0]||!bw_string(base,li->base_sha256)))
         return bw_fail(error,"unknown/unadapted installed U-Boot code base");
+    /* A single legacy uImage is the bootweb self-update payload, never a tar. */
+    if(n>=64&&bw_be32(p)==0x27051956u)return bootweb_image(p,n,li,out,error);
     if(n<1536||n>BW_MAX_UPLOAD)return bw_fail(error,"upload length outside fixed limits");
     if(li->pkg_mode==BW_PKG_INITRAMFS_SLOT) {
         if(n>=4&&bw_be32(p)==0xd00dfeed)return fit_initramfs_validate(p,n,li,out,error);

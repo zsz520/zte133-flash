@@ -12,7 +12,7 @@
 | kernel | `0x00700000–0x01700000` | 16 MiB | 系统包最后写 |
 | ubi / root | `0x01700000–0x10000000` | 233 MiB | 系统包首先写 |
 
-本表没有 factory/recovery 分区：`struct bw_layout_info` 的 factory 字段为 0，页面隐藏对应表单；`check_recovery_size.py` 仅保留为历史离线工具。所有写操作必须先通过 `is_bad` 预检，且写窗口不得低于 `0x700000`。
+本表没有 factory/recovery 分区：`struct bw_layout_info` 的 factory 字段为 0，页面隐藏对应表单；`check_recovery_size.py` 仅保留为历史离线工具。所有写操作必须先通过 `is_bad` 预检；系统包的写窗口不得低于 `0x700000`，唯一的例外是 `BW_BOOTWEB` 自更新任务，它只能写 layout 表中 `bootweb_offset` 起的 256 KiB 槽位（F7005 `0x4C0000`、SG350H `0x47C0000`），且必须由 `BW_CAP_SELF_UPDATE` 单独放行。
 
 ## 系统更新包
 

@@ -49,6 +49,7 @@ static int enabled(struct server *s) {
         if(li->update_mode==BW_UPDATE_INITRAMFS_STAGE&&w->offset==li->kernel_offset&&
            !(caps&BW_CAP_KERNEL_WRITE))return 0;
     }}
+    if(s->task.result.kind==BW_BOOTWEB)return li->bootweb_capacity&&(caps&BW_CAP_SELF_UPDATE)?1:0;
     return s->task.result.kind!=BW_UBOOT||(caps&(BW_CAP_SERIAL_RESCUE|BW_CAP_BOOT_CONTAINER))==(BW_CAP_SERIAL_RESCUE|BW_CAP_BOOT_CONTAINER);
 }
 static void env_state(struct server *s,struct output *o) {
@@ -82,10 +83,16 @@ static void state(struct server *s,int fd,int code) {
      * only limited by the upload buffer; the 233 MiB root partition is larger. */
     append(&o,",\"max_squashfs_package\":");number(&o,(uint32_t)s->p->upload_capacity);
     append(&o,",\"can_confirm\":");append(&o,enabled(s)?"true":"false");
+    /* The page hides the bootweb-update section unless this build can reach
+     * its slot; the section itself is only a convenience, never a gate. */
+    append(&o,",\"can_bootweb\":");
+    append(&o,li&&li->bootweb_capacity&&
+             (s->writer.capabilities&(BW_REQUIRED|BW_CAP_NATIVE_LAYOUT|BW_CAP_SELF_UPDATE))==
+             (BW_REQUIRED|BW_CAP_NATIVE_LAYOUT|BW_CAP_SELF_UPDATE)?"true":"false");
     append(&o,",\"can_reboot\":");append(&o,s->task.state==BW_QUEUED||s->task.state==BW_WRITING||
         !s->p->reboot||(s->p->nand.capabilities&BW_REQUIRED)!=BW_REQUIRED?"false":"true");
     if(s->task.result.count) {
-        append(&o,",\"result\":{\"kind\":\"");append(&o,s->task.result.kind==BW_SYSTEM?"system":"uboot");
+        append(&o,",\"result\":{\"kind\":\"");append(&o,s->task.result.kind==BW_SYSTEM?"system":s->task.result.kind==BW_BOOTWEB?"bootweb":"uboot");
         append(&o,"\",\"sha256\":\"");append(&o,s->task.result.package_sha256);append(&o,"\",\"writes\":[");
         for(i=0;i<s->task.result.count;i++) {
             const struct bw_span *w=&s->task.result.writes[i];if(i)append(&o,",");
@@ -101,6 +108,24 @@ static void state(struct server *s,int fd,int code) {
 }
 static void reject(struct server *s,int fd,const char *msg) {
     struct output o;bw_zero(&o,sizeof(o));append(&o,"{\"error\":\"");append(&o,msg);append(&o,"\"}");reply(s,fd,409,"application/json",o.data,o.n);
+}
+/* Download the installed bootweb slot so the operator keeps a rollback copy
+ * before an update. Streamed in erase-block chunks, no extra buffer. */
+static int bootweb_backup(struct server *s,int fd) {
+    const struct bw_layout_info *li=bw_layout_info(s->task.layout);
+    struct output h;uint32_t off;bw_zero(&h,sizeof(h));
+    if(!li||!li->bootweb_capacity)return -1;
+    append(&h,"HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store\r\n");
+    append(&h,"Content-Type: application/octet-stream\r\n");
+    append(&h,"Content-Disposition: attachment; filename=\"bootweb.img\"\r\n");
+    append(&h,"Content-Length: ");number(&h,li->bootweb_capacity);append(&h,"\r\n\r\n");
+    if(h.overflow||transmit(s,fd,h.data,h.n))return -1;
+    for(off=li->bootweb_offset;off<li->bootweb_offset+li->bootweb_capacity;off+=BW_ERASE_SIZE) {
+        s->p->poll(s->p->context);
+        if(s->p->nand.read(s->p->nand.context,off,s->p->scratch,BW_ERASE_SIZE))return -1;
+        if(transmit(s,fd,s->p->scratch,BW_ERASE_SIZE))return -1;
+    }
+    return 0;
 }
 static void serve_one(struct server *s,int fast) {
     char header[4096],error[BW_ERROR_SIZE],body[96];struct bw_request r;size_t n=0;int fd=s->p->accept(s->p->context);
@@ -121,6 +146,9 @@ static void serve_one(struct server *s,int fast) {
     if(bw_string(r.method,"GET")) {
         if(bw_string(r.path,"/"))reply(s,fd,200,"text/html; charset=utf-8",bw_page,sizeof(bw_page));
         else if(bw_string(r.path,"/api/state")||bw_string(r.path,"/api/env"))state(s,fd,200);
+        else if(bw_string(r.path,"/api/bootweb")&&s->task.state!=BW_QUEUED&&s->task.state!=BW_WRITING) {
+            if(bootweb_backup(s,fd))goto close;
+        }
         else reject(s,fd,"GET route not allowed");
         goto close;
     }

@@ -31,7 +31,8 @@ class Result(C.Structure):
                 ("root_source_offset", C.c_uint64), ("root_source_length", C.c_uint64)]
 
     def report(self):
-        return {"kind": "system" if self.kind == 1 else "uboot", "layout": list(LAYOUTS)[self.layout],
+        kinds = {1: "system", 2: "uboot", 3: "bootweb"}
+        return {"kind": kinds.get(self.kind, "unknown"), "layout": list(LAYOUTS)[self.layout],
                 "bytes": self.package_bytes, "sha256": self.package_sha256.decode(),
                 "writes": [{"name": s.name.decode(), "offset": f"0x{s.offset:08x}",
                             "capacity": s.capacity, "length": s.length, "sha256": s.sha256.decode()}

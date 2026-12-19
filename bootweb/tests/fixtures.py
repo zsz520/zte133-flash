@@ -38,6 +38,19 @@ def uimage(payload=None, **overrides):
     return head[:4] + struct.pack(">I", zlib.crc32(head)) + head[8:] + payload
 
 
+def bootweb(payload=None, *, load=0x93000000, entry=None,
+            name=b"bootweb synthetic", **overrides):
+    """Single legacy uImage shaped like the bootweb slot payload."""
+    if payload is None:
+        payload = bytes((i * 7) % 251 for i in range(4096))
+    values = dict(magic=0x27051956, hcrc=0, time=0, size=len(payload),
+                  load=load, entry=load if entry is None else entry,
+                  dcrc=zlib.crc32(payload), os=0x11, arch=0x16, kind=1, comp=0)
+    values.update(overrides)
+    head = struct.pack(">7I4B32s", *values.values(), name[:32].ljust(32, b"\0"))
+    return head[:4] + struct.pack(">I", zlib.crc32(head)) + head[8:] + payload
+
+
 def fit(payload=None, *, image="kernel-1", config="conf-1", kernel=None,
         empty_data=False, drop_config=False, dtb=None):
     """Minimal FIT (.itb): one inline kernel image plus the configuration that

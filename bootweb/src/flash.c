@@ -29,19 +29,36 @@ struct region {uint32_t offset,size;};
  * boot range: u-boot, the env erase window, others (including bootweb) and the
  * stock parameter tags below 0x700000. Nothing there is writable through a
  * package. New models can extend this table. */
-static unsigned protected_regions(uint32_t layout,struct region r[4]) {
-    if(layout==BW_LAYOUT_SG350H) {
+static unsigned protected_regions(const struct bw_layout_info *li,uint32_t kind,struct region r[4]) {
+    if(li->layout==BW_LAYOUT_SG350H) {
         r[0].offset=0;r[0].size=0x200000;              /* boot + env */
-        r[1].offset=0x4200000;r[1].size=0xa00000;      /* others + tags */
+        r[1].offset=0x4200000;
+        if(kind==BW_BOOTWEB&&li->bootweb_capacity) {
+            /* others + tags, minus the slot this task is allowed to rewrite */
+            r[1].size=li->bootweb_offset-r[1].offset;
+            r[2].offset=li->bootweb_offset+li->bootweb_capacity;
+            r[2].size=0x4C0000-r[2].offset;
+            r[3].offset=0xff00000;r[3].size=0x100000;
+            return 4;
+        }
+        r[1].size=0xa00000;                            /* others + tags */
         r[2].offset=0xff00000;r[2].size=0x100000;      /* GN25L95_datas */
         return 3;
     }
-    r[0].offset=0;r[0].size=0x700000;
+    r[0].offset=0;
+    if(kind==BW_BOOTWEB&&li->bootweb_capacity) {
+        r[0].size=li->bootweb_offset;
+        r[1].offset=li->bootweb_offset+li->bootweb_capacity;
+        r[1].size=0x700000-r[1].offset;
+        return 2;
+    }
+    r[0].size=0x700000;
     return 1;
 }
 
-static int protected_hash(const struct bw_port *p,uint32_t layout,uint8_t *scratch,char out[4][65]) {
-    struct region r[4];unsigned i,count=protected_regions(layout,r);
+static int protected_hash(const struct bw_port *p,const struct bw_layout_info *li,uint32_t kind,
+                          uint8_t *scratch,char out[4][65]) {
+    struct region r[4];unsigned i,count=protected_regions(li,kind,r);
     for(i=0;i<count;i++)if(hash_flash(p,r[i].offset,r[i].size,scratch,out[i]))return -1;
     return 0;
 }
@@ -66,12 +83,15 @@ static int enough_good_blocks(const struct bw_span *s,const uint8_t *bad,
         if(!bad[off/BW_ERASE_SIZE])available+=BW_ERASE_SIZE;
     return (size_t)s->length-done<=available;
 }
-static int allowed(const struct bw_span *s,uint32_t off,uint32_t n,const struct bw_layout_info *li) {
+static int allowed(const struct bw_span *s,uint32_t off,uint32_t n,const struct bw_layout_info *li,uint32_t kind) {
     struct region r[4];unsigned i,count;
     if(!n||off<s->offset||off>s->offset+s->capacity||n>s->offset+s->capacity-off)return 0;
     /* Defense in depth, independent of the validated target table. */
-    if(off<li->write_floor||(uint64_t)off+n>BW_FLASH_SIZE)return 0;
-    count=protected_regions(li->layout,r);
+    if(kind==BW_BOOTWEB) {
+        if(!li->bootweb_capacity||off<li->bootweb_offset||
+           (uint64_t)off+n>li->bootweb_offset+li->bootweb_capacity)return 0;
+    } else if(off<li->write_floor||(uint64_t)off+n>BW_FLASH_SIZE)return 0;
+    count=protected_regions(li,kind,r);
     for(i=0;i<count;i++)
         if(off<r[i].offset+r[i].size&&r[i].offset<off+n)return 0;
     return 1;
@@ -107,11 +127,15 @@ int bw_execute(const void *v,size_t n,const char *base,uint32_t layout,const str
        (BW_CAP_SERIAL_RESCUE|BW_CAP_BOOT_CONTAINER))return bw_fail(error,"serial rescue/vendor boot-container gates are locked");
     if(r.kind==BW_UBOOT&&(!p->verify_boot||p->verify_boot(p->context,data+r.writes[0].data_offset,(size_t)r.writes[0].length)))
         return bw_fail(error,"target U-Boot BTL/container verification is missing/failed");
+    /* The self-update window is a separate privilege: adapting the erase/write
+     * callbacks for it is not enough, the build must declare it explicitly. */
+    if(r.kind==BW_BOOTWEB&&(p->capabilities&BW_CAP_SELF_UPDATE)!=BW_CAP_SELF_UPDATE)
+        return bw_fail(error,"bootweb self-update is disabled for this build");
     progress(p,"preflight",0,r.count);
     /* The web client and CONTROL cannot choose this fingerprint. */
     if(hash_flash(p,li->base_offset,li->base_size,scratch,actual)||!bw_string(actual,base))
         return bw_fail(error,"installed code fingerprint differs from adapted base");
-    if(protected_hash(p,layout,scratch,before))return bw_fail(error,"cannot snapshot protected regions with ECC");
+    if(protected_hash(p,li,r.kind,scratch,before))return bw_fail(error,"cannot snapshot protected regions with ECC");
     bw_zero(bad,sizeof(bad));
     /* ALL images must fit the available GOOD blocks before ANY erase. */
     for(i=0;i<r.count;i++) {
@@ -122,13 +146,17 @@ int bw_execute(const void *v,size_t n,const char *base,uint32_t layout,const str
         if(li->update_mode==BW_UPDATE_INITRAMFS_STAGE&&s->offset==li->kernel_offset&&
            !(p->capabilities&BW_CAP_KERNEL_WRITE))
             return bw_fail(error,"kernel1 writes are disabled for this phase");
-        if(!allowed(s,s->offset,s->capacity,li))return bw_fail(error,"protected/overflowing target rejected");
+        if(!allowed(s,s->offset,s->capacity,li,r.kind))return bw_fail(error,"protected/overflowing target rejected");
         for(off=s->offset;off<s->offset+s->capacity;off+=BW_ERASE_SIZE) {
             int b;kick(p);b=p->is_bad(p->context,off);
             if(b<0||b>1)return bw_fail(error,"bad-block query failed");
             bad[off/BW_ERASE_SIZE]=(uint8_t)b;if(!b)available+=BW_ERASE_SIZE;
         }
         if(s->length>available)return bw_fail(error,"not enough good NAND blocks in fixed partition");
+        /* bootm reads the slot linearly, so a skipped block would shift the
+         * payload and produce a bootable-looking but corrupt image. */
+        if(r.kind==BW_BOOTWEB&&(uint64_t)available<s->capacity)
+            return bw_fail(error,"bootweb slot contains a bad block; use the U-Boot console");
     }
     for(i=0;i<r.count;i++) {
         const struct bw_span *s=&r.writes[i];uint32_t off,page;size_t done=0;struct bw_hash h;
@@ -139,7 +167,7 @@ int bw_execute(const void *v,size_t n,const char *base,uint32_t layout,const str
             int b=live_bad(p,off,bad);
             if(b<0) {bw_fail(error,"bad-block query failed before erase");goto audit;}
             if(!b) {
-                if(!allowed(s,off,BW_ERASE_SIZE,li)) {
+                if(!allowed(s,off,BW_ERASE_SIZE,li,r.kind)) {
                     bw_fail(error,"protected/overflowing target rejected");goto audit;
                 }
                 if(p->erase(p->context,off)) {
@@ -149,6 +177,11 @@ int bw_execute(const void *v,size_t n,const char *base,uint32_t layout,const str
                     if(b<0) {bw_fail(error,"bad-block query failed after erase error");goto audit;}
                     if(!b) {
 #ifdef BW_SKIP_UNMARKED_BAD
+                        /* bootm reads the bootweb slot linearly, so a skipped
+                         * block would shift the payload and corrupt the image. */
+                        if(r.kind==BW_BOOTWEB) {
+                            bw_fail(error,"bootweb slot has a bad block; linear bootm cannot skip it");goto audit;
+                        }
                         /* Some vendor U-Boots (field builds outside the tested
                          * N19/N22 set) do not record a failed erase in the BBT.
                          * Retire the block for this update so write/readback skip
@@ -159,6 +192,9 @@ int bw_execute(const void *v,size_t n,const char *base,uint32_t layout,const str
 #endif
                     }
                 }
+            }
+            if(b&&r.kind==BW_BOOTWEB) {
+                bw_fail(error,"bootweb slot has a bad block; linear bootm cannot skip it");goto audit;
             }
             if(bad[off/BW_ERASE_SIZE]&&!enough_good_blocks(s,bad,s->offset,0)) {
                 bw_fail(error,"new bad blocks leave insufficient good NAND capacity");goto audit;
@@ -171,6 +207,9 @@ int bw_execute(const void *v,size_t n,const char *base,uint32_t layout,const str
             int b=live_bad(p,off,bad);
             if(b<0) {bw_fail(error,"bad-block query failed before write");goto audit;}
             if(b||bad[off/BW_ERASE_SIZE]) {
+                if(r.kind==BW_BOOTWEB) {
+                    bw_fail(error,"bootweb slot developed a bad block; aborting without skipping");goto audit;
+                }
                 if(!enough_good_blocks(s,bad,off,done)) {
                     bw_fail(error,"new bad blocks leave insufficient good NAND capacity");goto audit;
                 }
@@ -189,7 +228,7 @@ int bw_execute(const void *v,size_t n,const char *base,uint32_t layout,const str
                     bw_copy(scratch,data+s->data_offset+done,z);src=scratch;
                 }
                 kick(p);
-                if(!allowed(s,off+page,BW_PAGE_SIZE,li)||p->write_page(p->context,off+page,src)) {
+                if(!allowed(s,off+page,BW_PAGE_SIZE,li,r.kind)||p->write_page(p->context,off+page,src)) {
                     bw_fail(error,"NAND page write failed; manual recovery required");goto audit;
                 }
                 done+=z;
@@ -211,7 +250,7 @@ int bw_execute(const void *v,size_t n,const char *base,uint32_t layout,const str
 audit:
     /* Attempt this even after an erase/write/readback error. A failed update
      * must not silently skip the protected-region check. No further writes. */
-    if(protected_hash(p,layout,scratch,after)||!bw_equal(before,after,sizeof(before)))
+    if(protected_hash(p,li,r.kind,scratch,after)||!bw_equal(before,after,sizeof(before)))
         return bw_fail(error,"protected region hash changed/read failed; NOT success");
     if(error[0])return -1;
     progress(p,"complete",r.count,r.count);return 0;

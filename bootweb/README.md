@@ -80,6 +80,7 @@ python3 tools/mk_f7005_img.py
 - root 是裸 squashfs 时，设备端按 libubigen 格式现场生成 UBI（`rootfs` 静态卷 + 空 `rootfs_data` 动态卷，首启格式化）；root 已是 `UBI#` 时原样写入。
 - 写入顺序固定为 `rootfs.ubi → kernel`；u-boot、env、others/bootweb、parameter tags 全部只读。
 - U-Boot 更新包一律拒绝（`U-Boot updates are not supported`），secure boot 覆盖该区域。
+- 页面额外提供 bootweb 自更新：上传一个 legacy uImage（≤256 KiB，load/entry=`0x93000000`），只写 others 尾部 `0x4C0000` 两个擦除块并回读校验。该任务由 `BW_CAP_SELF_UPDATE` 单独放行，与系统包窗口互不影响；`GET /api/bootweb` 可先下载当前槽位做备份。uImage 的 name 字段必须含 `bootweb`，且不能是另一块板的镜像（F7005 拒绝含 `sg350h` 的名字，反之亦然），SG350H 打包时请用 `--name bootweb-sg350h`。
 
 新增机型时，在 `include/bootweb.h` 的 `enum bw_layout`、`src/layout.c` 的表项、`src/fdt.c` 的校验函数和 `adapter/` 常量中补一组定义即可；当前 F7005 是唯一表项（索引 0）。
 
