@@ -41,6 +41,10 @@ class BootstrapTests(unittest.TestCase):
         data = image.read_bytes()
         board = boards.F7005MV3
         part = {"dev": "/dev/mtd0", "size": 0x10000000, "erasesize": 0x20000}
+        page = 2048
+        padded_len = (len(data) + page - 1) // page * page
+        self.assertLessEqual(padded_len, board.bootweb_len)
+        padded = data.ljust(padded_len, b"\xff")
         expected = hashlib.md5(data.ljust(board.bootweb_len, b"\xff")).hexdigest()
         for digest, success in ((expected, True), ("0" * 32, False)):
             with self.subTest(readback_ok=success):
@@ -49,16 +53,16 @@ class BootstrapTests(unittest.TestCase):
                 with patch.multiple(menu, BOARD=board, S=state, Device=Mock(),
                                     confirm_write=Mock(return_value=True),
                                     require_whole=Mock(return_value=part),
-                                    mtd_writesize=Mock(return_value=2048),
+                                    mtd_writesize=Mock(return_value=page),
                                     upload=Mock(), write_partition=Mock(return_value=digest + "  /tmp/bw.chk")):
                     def check_upload(terminal, ip, port, source, target):
-                        self.assertEqual(source.read_bytes(), data + b"\xff" * 832)
+                        self.assertEqual(source.read_bytes(), padded)
 
                     menu.upload.side_effect = check_upload
                     menu.step3()
                     menu.Device.assert_called_once_with(board, needs_mtdrw=True)
                     menu.write_partition.assert_called_once_with(
-                        menu.Device.return_value.t, "/dev/mtd0", 0x4C0000, 137216,
+                        menu.Device.return_value.t, "/dev/mtd0", 0x4C0000, padded_len,
                         "/tmp/bootweb.img", 0x40000, use_mtdrw=True)
                 self.assertEqual(state.bootweb, success)
         self.assertEqual(image.read_bytes(), data)
