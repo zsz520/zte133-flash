@@ -59,13 +59,13 @@ jobs:
           python3 tools/build.py --zig "$ZIG" --lwip-dir "$LWIP" \
             --vendor-ram --vendor-write --skip-unmarked-bad --f7005-base "$F7005_BASE" \
             --build-date "$BUILD_DATE_ISO"
-          python3 tools/mk_f7005_img.py --out "out/bootweb-f7005-badskip-${BUILD_DATE}.img"
+          python3 tools/mk_f7005_img.py --out "out/bootweb-f7005-${BUILD_DATE}.img"
           python3 - "$BUILD_DATE" <<'PY'
           from pathlib import Path
           import hashlib, sys
           date = sys.argv[1]
-          img_name = f"bootweb-f7005-badskip-{date}.img"
-          pad_name = f"bootweb-f7005-badskip-{date}.pad.img"
+          img_name = f"bootweb-f7005-{date}.img"
+          pad_name = f"bootweb-f7005-{date}.pad.img"
           sums_name = f"SHA256SUMS-{date}.txt"
           img = Path("out", img_name).read_bytes()
           assert len(img) <= 0x40000, len(img)
@@ -81,10 +81,10 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: bootweb-f7005-badskip-${{ env.BUILD_DATE }}
+          name: bootweb-f7005-${{ env.BUILD_DATE }}
           path: |
-            bootweb/out/bootweb-f7005-badskip-${{ env.BUILD_DATE }}.img
-            bootweb/out/bootweb-f7005-badskip-${{ env.BUILD_DATE }}.pad.img
+            bootweb/out/bootweb-f7005-${{ env.BUILD_DATE }}.img
+            bootweb/out/bootweb-f7005-${{ env.BUILD_DATE }}.pad.img
             bootweb/out/SHA256SUMS-${{ env.BUILD_DATE }}.txt
           if-no-files-found: error
 
@@ -96,7 +96,7 @@ jobs:
           set -euo pipefail
           TAG=bootweb-latest
           D="${{ env.BUILD_DATE }}"
-          FILES="bootweb/out/bootweb-f7005-badskip-${D}.img bootweb/out/bootweb-f7005-badskip-${D}.pad.img bootweb/out/SHA256SUMS-${D}.txt"
+          FILES="bootweb/out/bootweb-f7005-${D}.img bootweb/out/bootweb-f7005-${D}.pad.img bootweb/out/SHA256SUMS-${D}.txt"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release view "$TAG" --json assets --jq '.assets[].name' | while IFS= read -r name; do
               [ -n "$name" ] && gh release delete-asset "$TAG" "$name" -y
