@@ -112,9 +112,6 @@ jobs:
           D="${{ env.BUILD_DATE }}"
           FILES="bootweb/out/bootweb-f7005mv3-${D}.img bootweb/out/bootweb-f7005mv3-${D}.pad.img bootweb/out/bootweb-sg350h-${D}.img bootweb/out/bootweb-sg350h-${D}.pad.img bootweb/out/SHA256SUMS-${D}.txt"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release view "$TAG" --json assets --jq '.assets[].name' | while IFS= read -r name; do
-              [ -n "$name" ] && gh release delete-asset "$TAG" "$name" -y
-            done
             gh release upload "$TAG" $FILES --clobber
             gh release edit "$TAG" --title "bootweb latest (auto build ${D})" \
               --notes "Auto-built from ${{ github.sha }} with --skip-unmarked-bad; build date ${D}; F7005 base ${{ env.F7005_BASE }}; SG350H base ${{ env.SG350H_BASE }}"
