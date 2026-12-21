@@ -15,6 +15,7 @@ jobs:
       ZIG: ${{ github.workspace }}/bootweb/.build/toolchain/zig-x86_64-linux-0.14.1/zig
       LWIP: ${{ github.workspace }}/bootweb/.build/deps/lwip-2.2.0/src
       F7005_BASE: a4dc53d59956a3884ab7c793576155ad6d6e5d9ed9120efd8ad2a94d67096635
+      SG350H_BASE: 2ddcc300c1116a019e66a3cff88c836002dd6c26ed37f11cd2b26607c3656b39
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -49,7 +50,7 @@ jobs:
           python3 tools/build.py --zig "$ZIG" --lwip-dir "$LWIP" --host-only --test-core --test-service --test-net --skip-unmarked-bad
           python3 -m unittest discover -s tests -q
 
-      - name: Build bootweb image
+      - name: Build bootweb images (F7005 + SG350H)
         working-directory: bootweb
         run: |
           set -euo pipefail
@@ -57,23 +58,34 @@ jobs:
           BUILD_DATE_ISO=$(TZ=Asia/Shanghai date +%Y-%m-%d)
           echo "BUILD_DATE=$BUILD_DATE" >> "$GITHUB_ENV"
           python3 tools/build.py --zig "$ZIG" --lwip-dir "$LWIP" \
-            --vendor-ram --vendor-write --skip-unmarked-bad --f7005-base "$F7005_BASE" \
+            --vendor-ram --vendor-write --skip-unmarked-bad \
+            --f7005-base "$F7005_BASE" --sg350h-base "$SG350H_BASE" \
             --build-date "$BUILD_DATE_ISO"
-          python3 tools/mk_f7005_img.py --out "out/bootweb-f7005-${BUILD_DATE}.img"
+          python3 tools/mk_f7005_img.py \
+            --bin .build/bootweb-write.bin --elf .build/bootweb-write.elf \
+            --name bootweb-f7005 --out "out/bootweb-f7005-${BUILD_DATE}.img"
+          python3 tools/build.py --zig "$ZIG" --lwip-dir "$LWIP" --board sg350h \
+            --vendor-ram --vendor-write --skip-unmarked-bad \
+            --f7005-base "$F7005_BASE" --sg350h-base "$SG350H_BASE" \
+            --build-date "$BUILD_DATE_ISO"
+          python3 tools/mk_f7005_img.py \
+            --bin .build/bootweb-sg350h-write.bin --elf .build/bootweb-sg350h-write.elf \
+            --name bootweb-sg350h --out "out/bootweb-sg350h-${BUILD_DATE}.img"
           python3 - "$BUILD_DATE" <<'PY'
           from pathlib import Path
           import hashlib, sys
           date = sys.argv[1]
-          img_name = f"bootweb-f7005-{date}.img"
-          pad_name = f"bootweb-f7005-{date}.pad.img"
-          sums_name = f"SHA256SUMS-{date}.txt"
-          img = Path("out", img_name).read_bytes()
-          assert len(img) <= 0x40000, len(img)
-          Path("out", pad_name).write_bytes(img + b"\xff" * (0x40000 - len(img)))
           lines = []
-          for name in (img_name, pad_name):
-              data = Path("out", name).read_bytes()
-              lines.append(f"{hashlib.sha256(data).hexdigest()}  {name}")
+          for model in ("f7005", "sg350h"):
+              img_name = f"bootweb-{model}-{date}.img"
+              pad_name = f"bootweb-{model}-{date}.pad.img"
+              img = Path("out", img_name).read_bytes()
+              assert 4096 <= len(img) <= 0x40000, (model, len(img))
+              Path("out", pad_name).write_bytes(img + b"\xff" * (0x40000 - len(img)))
+              for name in (img_name, pad_name):
+                  data = Path("out", name).read_bytes()
+                  lines.append(f"{hashlib.sha256(data).hexdigest()}  {name}")
+          sums_name = f"SHA256SUMS-{date}.txt"
           Path("out", sums_name).write_text("\n".join(lines) + "\n", encoding="utf-8")
           print("\n".join(lines))
           PY
@@ -81,10 +93,12 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: bootweb-f7005-${{ env.BUILD_DATE }}
+          name: bootweb-images-${{ env.BUILD_DATE }}
           path: |
             bootweb/out/bootweb-f7005-${{ env.BUILD_DATE }}.img
             bootweb/out/bootweb-f7005-${{ env.BUILD_DATE }}.pad.img
+            bootweb/out/bootweb-sg350h-${{ env.BUILD_DATE }}.img
+            bootweb/out/bootweb-sg350h-${{ env.BUILD_DATE }}.pad.img
             bootweb/out/SHA256SUMS-${{ env.BUILD_DATE }}.txt
           if-no-files-found: error
 
@@ -96,15 +110,15 @@ jobs:
           set -euo pipefail
           TAG=bootweb-latest
           D="${{ env.BUILD_DATE }}"
-          FILES="bootweb/out/bootweb-f7005-${D}.img bootweb/out/bootweb-f7005-${D}.pad.img bootweb/out/SHA256SUMS-${D}.txt"
+          FILES="bootweb/out/bootweb-f7005-${D}.img bootweb/out/bootweb-f7005-${D}.pad.img bootweb/out/bootweb-sg350h-${D}.img bootweb/out/bootweb-sg350h-${D}.pad.img bootweb/out/SHA256SUMS-${D}.txt"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release view "$TAG" --json assets --jq '.assets[].name' | while IFS= read -r name; do
               [ -n "$name" ] && gh release delete-asset "$TAG" "$name" -y
             done
             gh release upload "$TAG" $FILES --clobber
             gh release edit "$TAG" --title "bootweb latest (auto build ${D})" \
-              --notes "Auto-built from ${{ github.sha }} with --skip-unmarked-bad; build date ${D}; F7005 base ${{ env.F7005_BASE }}"
+              --notes "Auto-built from ${{ github.sha }} with --skip-unmarked-bad; build date ${D}; F7005 base ${{ env.F7005_BASE }}; SG350H base ${{ env.SG350H_BASE }}"
           else
             gh release create "$TAG" $FILES --prerelease --title "bootweb latest (auto build ${D})" \
-              --notes "Auto-built from ${{ github.sha }} with --skip-unmarked-bad; build date ${D}; F7005 base ${{ env.F7005_BASE }}"
+              --notes "Auto-built from ${{ github.sha }} with --skip-unmarked-bad; build date ${D}; F7005 base ${{ env.F7005_BASE }}; SG350H base ${{ env.SG350H_BASE }}"
           fi
